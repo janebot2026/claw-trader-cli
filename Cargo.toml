@@ -1,0 +1,32 @@
+[package]
+name = "jup-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bincode = "1"
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+httpdate = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+solana-account-decoder = "2"
+solana-client = "2"
+solana-sdk = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+toml = "0.8"
+dirs = "5"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+spl-token = "6"
+spl-associated-token-account = "6"
+shellexpand = "3"
+machine-uid = "0.5"
+
+[dev-dependencies]
+tempfile = "3"

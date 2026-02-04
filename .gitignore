@@ -1,0 +1,9 @@
+/target/
+.DS_Store
+
+# Local/agent tool configs
+/.claude/
+/.gemini/
+/.opencode/
+/.mcp.json
+/opencode.json

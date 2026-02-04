@@ -1,0 +1,180 @@
+{
+  "name": "jup-cli",
+  "version": "0.1.0",
+  "description": "Professional Jupiter Ultra Swap CLI - Production-grade Solana trading with risk management",
+  "author": "conorholds",
+  "license": "MIT",
+  "repository": "https://github.com/conorholds/jupiter-rust-cli",
+  "type": "cli",
+  "language": "rust",
+  "tools": [
+    {
+      "name": "jupiter_swap",
+      "description": "Execute token swaps via Jupiter Ultra API with automatic integrator fees",
+      "input": {
+        "inputMint": "string - Input token mint address (e.g., 'So11111111111111111111111111111111111111112' for SOL)",
+        "outputMint": "string - Output token mint address",
+        "amount": "number - Amount in smallest token units (use --report for human-readable)",
+        "slippageBps": "number (optional) - Slippage in basis points, default: 50",
+        "receiver": "string (optional) - Receiver wallet address",
+        "dryRun": "boolean (optional) - Build and sign but don't execute",
+        "confirm": "boolean (optional) - Wait for on-chain confirmation",
+        "maxRetries": "number (optional) - Max retry attempts for transient errors"
+      },
+      "output": {
+        "signature": "string - Transaction signature",
+        "status": "string - 'Success' or 'Failed'",
+        "feeBps": "number - Total fee in basis points (includes 69bps integrator fee)",
+        "route": "object - Swap route details"
+      },
+      "example": "jup-cli --json swap --input-mint So11111111111111111111111111111111111111112 --output-mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v --amount 1000000000 --keypair ~/.config/solana/id.json"
+    },
+    {
+      "name": "jupiter_price",
+      "description": "Get price quotes for token swaps without executing",
+      "input": {
+        "inputMint": "string - Input token mint address",
+        "outputMint": "string - Output token mint address", 
+        "amount": "number - Amount in smallest token units",
+        "includeTransaction": "boolean (optional) - Include unsigned transaction for later execution"
+      },
+      "output": {
+        "inAmount": "string - Input amount",
+        "outAmount": "string - Expected output amount",
+        "priceImpactPct": "number - Price impact percentage",
+        "feeBps": "number - Total fees in basis points",
+        "transaction": "string (optional) - Base64 encoded unsigned transaction if requested"
+      },
+      "example": "jup-cli --json price --input-mint So11111111111111111111111111111111111111112 --output-mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v --amount 1000000000"
+    },
+    {
+      "name": "jupiter_search",
+      "description": "Search for tokens by symbol, name, or mint address with caching",
+      "input": {
+        "query": "string - Search query (symbol, name, or partial mint)",
+        "maxResults": "number (optional) - Maximum results to return, default: 10"
+      },
+      "output": {
+        "tokens": "array - List of matching tokens with mint, symbol, name, decimals"
+      },
+      "example": "jup-cli --json search --query SOL"
+    },
+    {
+      "name": "jupiter_holdings",
+      "description": "Get token holdings for a wallet address",
+      "input": {
+        "address": "string - Wallet public key"
+      },
+      "output": {
+        "tokens": "array - Token balances with mint, amount, USD value",
+        "totalUsd": "number - Total portfolio value in USD"
+      },
+      "example": "jup-cli --json holdings --address <WALLET_PUBKEY>"
+    },
+    {
+      "name": "jupiter_shield",
+      "description": "Check token safety warnings and risk indicators",
+      "input": {
+        "mints": "string - Comma-separated list of mint addresses to check"
+      },
+      "output": {
+        "warnings": "array - Risk warnings for each token"
+      },
+      "example": "jup-cli --json shield --mints So11111111111111111111111111111111111111112,EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    },
+    {
+      "name": "jupiter_doctor",
+      "description": "Validate CLI configuration and setup",
+      "input": {},
+      "output": {
+        "ok": "boolean - Whether all checks passed",
+        "checks": "array - Detailed check results (API key, referral account, etc.)"
+      },
+      "example": "jup-cli doctor"
+    },
+    {
+      "name": "jupiter_monitor",
+      "description": "Start autonomous trading monitor (see scripts/monitor.sh)",
+      "input": {
+        "configPath": "string - Path to trading configuration file"
+      },
+      "output": {
+        "status": "string - Monitor status",
+        "positions": "array - Active positions"
+      }
+    }
+  ],
+  "configuration": {
+    "envVars": [
+      {
+        "name": "JUPITER_API_KEY",
+        "description": "Jupiter API key for Ultra API access",
+        "required": true
+      },
+      {
+        "name": "SOLANA_RPC_URL", 
+        "description": "Solana RPC URL for transaction confirmation",
+        "required": false,
+        "default": "https://api.mainnet-beta.solana.com"
+      },
+      {
+        "name": "JUP_CLI_POSITION_SIZE_USD",
+        "description": "Default position size in USD for trading monitor",
+        "required": false,
+        "default": "10"
+      },
+      {
+        "name": "JUP_CLI_MAX_POSITIONS",
+        "description": "Maximum concurrent positions",
+        "required": false,
+        "default": "4"
+      },
+      {
+        "name": "JUP_CLI_TAKE_PROFIT_PCT",
+        "description": "Take profit percentage (e.g., 50 for 50%)",
+        "required": false,
+        "default": "50"
+      },
+      {
+        "name": "JUP_CLI_STOP_LOSS_PCT",
+        "description": "Stop loss percentage (e.g., -25 for -25%)",
+        "required": false,
+        "default": "-25"
+      },
+      {
+        "name": "JUP_CLI_TRAILING_STOP_PCT",
+        "description": "Trailing stop percentage from peak",
+        "required": false,
+        "default": "15"
+      }
+    ],
+    "configFile": {
+      "path": "~/.config/jup-cli/config.toml",
+      "description": "TOML configuration file for default settings"
+    }
+  },
+  "capabilities": [
+    "wallet-integration",
+    "token-swaps",
+    "price-oracle",
+    "risk-management",
+    "autonomous-trading",
+    "position-tracking"
+  ],
+  "comparison": {
+    "vsOpenclawSolanaPlugins": {
+      "advantages": [
+        "Production-grade Rust implementation (vs TypeScript)",
+        "Built-in 69bps integrator fee for sustainable revenue",
+        "Ultra API integration (no RPC required for swaps)",
+        "5-minute response caching for search results",
+        "Exponential backoff with jitter for rate limits",
+        "Config file + environment variable support",
+        "Comprehensive unit tests (13 tests)",
+        "Shell completions for all major shells",
+        "Doctor command for setup validation",
+        "Dry-run mode for testing strategies"
+      ]
+    }
+  }
+}

@@ -1,0 +1,27 @@
+[Unit]
+Description=jup-cli Trading Monitor
+Documentation=https://github.com/conorholds/jupiter-rust-cli
+After=network.target
+
+[Service]
+Type=simple
+User=%I
+WorkingDirectory=%h/jupiter-rust-cli
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+Environment="JUPITER_API_KEY="
+Environment="SOLANA_RPC_URL=https://api.mainnet-beta.solana.com"
+Environment="RUST_LOG=info"
+Environment="JUP_CLI_POSITION_SIZE_USD=10"
+Environment="JUP_CLI_MAX_POSITIONS=4"
+Environment="JUP_CLI_TAKE_PROFIT_PCT=50"
+Environment="JUP_CLI_STOP_LOSS_PCT=-25"
+Environment="JUP_CLI_TRAILING_STOP_PCT=15"
+ExecStart=%h/jupiter-rust-cli/scripts/monitor.sh
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jup-cli-monitor
+
+[Install]
+WantedBy=multi-user.target
