@@ -2,6 +2,35 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Wallet mode - how the bot manages its signing keys
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "mode")]
+pub enum WalletMode {
+    /// Traditional: Bot generates and stores full key locally
+    Local { keypair_path: PathBuf },
+    /// Secure: SSS split between bot and Cedros server
+    Embedded {
+        api_key: String,
+        cedros_url: String,
+        share_path: PathBuf,
+        wallet_id: String,
+    },
+}
+
+impl Default for WalletMode {
+    fn default() -> Self {
+        WalletMode::Local {
+            keypair_path: default_keypair_path_inner(),
+        }
+    }
+}
+
+fn default_keypair_path_inner() -> PathBuf {
+    dirs::config_dir()
+        .map(|d| d.join("jup-cli").join("wallet.json"))
+        .unwrap_or_else(|| PathBuf::from("./wallet.json"))
+}
+
 /// Configuration loaded from ~/.config/jup-cli/config.toml
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -16,11 +45,15 @@ pub struct Config {
     /// Automatically create a wallet if one doesn't exist at startup
     pub auto_create_wallet: Option<bool>,
     /// Path to the Solana keypair file (default: ~/.config/jup-cli/wallet.json)
+    /// Deprecated: Use wallet_mode instead
     pub keypair_path: Option<String>,
     /// Report URL for trade reporting backend
     pub report_url: Option<String>,
     /// API key for trade reporting backend
     pub report_api_key: Option<String>,
+    /// Wallet configuration mode (local or embedded)
+    #[serde(default)]
+    pub wallet_mode: Option<WalletMode>,
 }
 
 impl Config {
@@ -97,6 +130,31 @@ impl Config {
             }
         }
 
+        // Validate wallet_mode configuration
+        if let Some(ref wallet_mode) = self.wallet_mode {
+            match wallet_mode {
+                WalletMode::Local { keypair_path } => {
+                    if keypair_path.to_string_lossy().is_empty() {
+                        errors.push("wallet_mode.local.keypair_path cannot be empty".to_string());
+                    }
+                }
+                WalletMode::Embedded { api_key, cedros_url, share_path, wallet_id } => {
+                    if api_key.is_empty() {
+                        errors.push("wallet_mode.embedded.api_key cannot be empty".to_string());
+                    }
+                    if !Self::is_valid_https_url(cedros_url) {
+                        errors.push("wallet_mode.embedded.cedros_url must be a valid HTTPS URL".to_string());
+                    }
+                    if share_path.to_string_lossy().is_empty() {
+                        errors.push("wallet_mode.embedded.share_path cannot be empty".to_string());
+                    }
+                    if wallet_id.is_empty() {
+                        errors.push("wallet_mode.embedded.wallet_id cannot be empty".to_string());
+                    }
+                }
+            }
+        }
+
         if errors.is_empty() {
             Ok(())
         } else {
@@ -162,12 +220,33 @@ impl Config {
         Ok(config_dir.join("jup-cli").join("wallet.json"))
     }
 
+    /// Get the default share path for embedded wallets
+    pub fn default_share_path() -> Result<PathBuf> {
+        let config_dir = dirs::config_dir().context("Failed to determine config directory")?;
+        Ok(config_dir.join("jup-cli").join("wallet.share"))
+    }
+
     /// Get the keypair path from config or use default
+    /// Deprecated: Use get_wallet_mode() instead
     pub fn get_keypair_path(&self) -> Result<PathBuf> {
         if let Some(ref path) = self.keypair_path {
             Ok(PathBuf::from(shellexpand::tilde(path).as_ref()))
         } else {
             Self::default_keypair_path()
+        }
+    }
+
+    /// Get the wallet mode, migrating from legacy keypair_path if needed
+    pub fn get_wallet_mode(&self) -> WalletMode {
+        if let Some(ref mode) = self.wallet_mode {
+            mode.clone()
+        } else if let Some(ref path) = self.keypair_path {
+            // Legacy: migrate from keypair_path
+            WalletMode::Local {
+                keypair_path: PathBuf::from(shellexpand::tilde(path).as_ref()),
+            }
+        } else {
+            WalletMode::default()
         }
     }
 
@@ -193,7 +272,7 @@ impl Config {
 # rpc_url = "https://api.mainnet-beta.solana.com"
 
 # Custom RPC URL for balance fetching and transactions (optional, uses env var CUSTOM_RPC_URL if not set)
-# custom_rpc_url = "https://wider-fragrant-bird.solana-mainnet.quiknode.pro/721eeb05c3693a637528b645b1b0bef46bc41ea0/"
+# custom_rpc_url = "https://your-rpc-endpoint.com"
 
 # Confirmation commitment: processed, confirmed, or finalized (default: confirmed)
 # commitment = "confirmed"
@@ -214,8 +293,18 @@ impl Config {
 # Can also set via AUTO_CREATE_WALLET env var
 # auto_create_wallet = false
 
-# Path to the Solana keypair file (default: ~/.config/jup-cli/wallet.json)
+# Wallet mode configuration
+# [wallet_mode]
+# mode = "local"  # or "embedded"
 # keypair_path = "~/.config/jup-cli/wallet.json"
+
+# OR for embedded wallet (SSS with Cedros):
+# [wallet_mode]
+# mode = "embedded"
+# api_key = "your-cedros-api-key"
+# cedros_url = "https://api.cedros.io"
+# share_path = "~/.config/jup-cli/wallet.share"
+# wallet_id = "your-wallet-pubkey"
 "#;
 
         std::fs::write(&config_path, example).with_context(|| {
@@ -245,6 +334,10 @@ api_key = "test-key"
 ultra_base_url = "https://custom.api.com"
 timeout_secs = 60
 retries = 5
+
+[wallet_mode]
+mode = "local"
+keypair_path = "~/.config/jup-cli/wallet.json"
 "#
         )
         .unwrap();
@@ -257,6 +350,13 @@ retries = 5
         );
         assert_eq!(config.timeout_secs, Some(60));
         assert_eq!(config.retries, Some(5));
+        
+        match config.wallet_mode {
+            Some(WalletMode::Local { keypair_path }) => {
+                assert_eq!(keypair_path.to_string_lossy(), "~/.config/jup-cli/wallet.json");
+            }
+            _ => panic!("Expected local wallet mode"),
+        }
     }
 
     #[test]

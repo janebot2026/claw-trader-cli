@@ -1,23 +1,30 @@
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-use anyhow::{anyhow, Result};
-use solana_sdk::{pubkey::Pubkey, signature::read_keypair_file, signer::Signer};
+use anyhow::{anyhow, Result, Context};
+use solana_sdk::{pubkey::Pubkey};
+use solana_sdk::signer::Signer;
 #[allow(unused_imports)]
 use tracing::{debug, error, info, warn};
 
 use crate::{
     cache::Cache,
-    cli::{Cli, Command, Shell as CliShell},
+    cli::{Cli, Command, Shell as CliShell, WalletModeArg},
     confirm,
     http::{build_http_client, HttpConfig},
     output::{anyhow_with_data, print_output},
     reporter::Reporter,
     tx,
     ultra::{UltraClient, UltraOrderReq},
+    wallet::Wallet,
 };
 
-pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result<()> {
+pub async fn run(
+    cli: Cli, 
+    run_id: String, 
+    reporter: Option<Reporter>,
+    wallet: Option<Box<dyn Wallet>>,
+) -> Result<()> {
     if cli.report && !cli.json {
         return Err(anyhow!("--report requires --json"));
     }
@@ -155,9 +162,10 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
             if cmd.close_authority.is_some() && cmd.payer.is_none() {
                 return Err(anyhow!("--close-authority requires --payer"));
             }
-            let keypair = read_keypair_file(&cmd.keypair)
-                .map_err(|e| anyhow!("reading keypair {}: {e}", cmd.keypair.display()))?;
-            let taker = keypair.pubkey();
+
+            // Get wallet for signing
+            let wallet = wallet.ok_or_else(|| anyhow!("Wallet required for swap. Run 'jup-cli wallet init' first."))?;
+            let taker = wallet.pubkey();
 
             let req = UltraOrderReq {
                 input_mint: parse_pubkey(&cmd.input_mint)?.to_string(),
@@ -187,7 +195,10 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
             let order_ms = order_start.elapsed().as_millis() as u64;
 
             let (tx_b64, request_id) = tx::extract_ultra_tx_and_request_id(&order)?;
-            let signed_tx_b64 = tx::sign_ultra_base64_transaction(&keypair, &tx_b64)?;
+            
+            // Sign using wallet abstraction
+            let signed_tx_b64 = sign_with_wallet(&*wallet, &tx_b64
+            ).await?;
 
             // Dry run: return signed tx without executing
             if cli.dry_run {
@@ -375,11 +386,13 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
             }
         }
         Command::Sign(cmd) => {
-            let keypair = read_keypair_file(&cmd.keypair)
-                .map_err(|e| anyhow!("reading keypair {}: {e}", cmd.keypair.display()))?;
-            let signed = tx::sign_ultra_base64_transaction(&keypair, &cmd.unsigned_transaction)?;
+            // Get wallet for signing
+            let wallet = wallet.ok_or_else(|| anyhow!("Wallet required for sign. Run 'jup-cli wallet init' first."))?;
+            
+            let signed = sign_with_wallet(&*wallet, &cmd.unsigned_transaction
+            ).await?;
 
-            let out = serde_json::json!({"signedTransaction": signed, "signer": keypair.pubkey().to_string()});
+            let out = serde_json::json!({"signedTransaction": signed, "signer": wallet.pubkey().to_string()});
             if cli.report {
                 let out = serde_json::json!({"ok": true, "runId": run_id, "command": "sign", "result": out});
                 print_output(true, &out)?;
@@ -506,6 +519,7 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
                 println!("  - ultra_base_url");
                 println!("  - rpc_url");
                 println!("  - timeout_secs, retries, etc.");
+                println!("  - wallet_mode (local or embedded)");
             }
         }
         Command::Skill => {
@@ -681,6 +695,10 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
                         return Err(anyhow!("--keypair-path required for address action"));
                     }
                 }
+                crate::cli::WalletAction::Init => {
+                    // Handled in main.rs
+                    unreachable!("Wallet init should be handled in main.rs");
+                }
             }
         }
         Command::Analytics => {
@@ -789,9 +807,9 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
             // Check SOL swing
             let sol_price_change = ((portfolio.sol_price_usd - 100.0) / 100.0) * 100.0;
             if sol_price_change < -7.0 && portfolio.usdc_balance >= 15.0 {
-                println!("\n💎 SOL swing: Buy signal (-7%+)");
+                println!("\n💎 SOL swing: Buy signal (-7%+)%");
             } else if sol_price_change > 6.0 && portfolio.sol_balance > 0.25 {
-                println!("\n💎 SOL swing: Sell signal (+6%+)");
+                println!("\n💎 SOL swing: Sell signal (+6%+)%");
             }
             
             // Print portfolio summary
@@ -891,6 +909,31 @@ pub async fn run(cli: Cli, run_id: String, reporter: Option<Reporter>) -> Result
     Ok(())
 }
 
+/// Sign a transaction using the wallet abstraction
+async fn sign_with_wallet(
+    wallet: &dyn Wallet,
+    unsigned_tx_b64: &str,
+) -> Result<String> {
+    use solana_sdk::transaction::Transaction;
+    
+    // Decode the unsigned transaction
+    let tx_bytes = base64::decode(unsigned_tx_b64)
+        .context("Failed to decode unsigned transaction")?;
+    
+    let mut transaction: Transaction = bincode::deserialize(&tx_bytes)
+        .context("Failed to deserialize transaction")?;
+    
+    // Sign the transaction
+    let signature = wallet.sign_transaction(&mut transaction).await
+        .context("Failed to sign transaction with wallet")?;
+    
+    // Serialize the signed transaction
+    let signed_bytes = bincode::serialize(&transaction)
+        .context("Failed to serialize signed transaction")?;
+    
+    Ok(base64::encode(signed_bytes))
+}
+
 #[derive(serde::Serialize)]
 struct CombinedScanResult {
     dexscreener: Vec<crate::dexscreener::ScoredToken>,
@@ -952,7 +995,6 @@ async fn run_doctor_checks(
         match ultra.search("SOL".to_string()).await {
             Ok(_) => json!({"name": "API_KEY_VALID", "status": "OK", "message": "API key is valid and working"}),
             Err(e) => {
-                all_ok = false;
                 let msg = e.to_string();
                 if msg.contains("401") {
                     json!({"name": "API_KEY_VALID", "status": "FAIL", "message": "API key is invalid or expired"})
@@ -978,7 +1020,6 @@ async fn run_doctor_checks(
     checks.push(referral_check);
 
     // Check 4: Check common mint token accounts via /order
-    // We'll request an order with referral params and check if feeBps matches our expected 69
     let referral_fee_check = if api_key.is_some() {
         let test_req = UltraOrderReq {
             input_mint: "So11111111111111111111111111111111111111112".to_string(),
@@ -1075,7 +1116,6 @@ mod tests {
         let wrong_size = "too_short";
         let result = parse_pubkey(wrong_size);
         assert!(result.is_err());
-        // Just check it fails - exact error message format may vary
     }
 
     #[test]

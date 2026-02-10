@@ -79,6 +79,22 @@ pub struct Cli {
     #[arg(long, env = "REPORT_API_KEY")]
     pub report_api_key: Option<String>,
 
+    /// Wallet mode to use (local or embedded)
+    #[arg(long, value_enum)]
+    pub wallet_mode: Option<WalletModeArg>,
+
+    /// Path to keypair file (for local wallet mode)
+    #[arg(long)]
+    pub keypair: Option<PathBuf>,
+
+    /// Cedros API key (for embedded wallet mode)
+    #[arg(long, env = "CEDROS_API_KEY")]
+    pub cedros_api_key: Option<String>,
+
+    /// Cedros API URL (for embedded wallet mode)
+    #[arg(long, env = "CEDROS_URL")]
+    pub cedros_url: Option<String>,
+
     #[command(subcommand)]
     pub command: Command,
 }
@@ -113,7 +129,7 @@ pub enum Command {
     Skill,
     /// Scan for trending tokens with momentum analysis
     Scan(ScanCmd),
-    /// Wallet management (create, balance, address)
+    /// Wallet management (create, init, balance, address)
     Wallet(WalletCmd),
     /// Show performance analytics dashboard
     Analytics,
@@ -196,19 +212,38 @@ pub struct WalletCmd {
     /// Wallet action to perform
     #[arg(long, value_enum)]
     pub action: WalletAction,
-    /// Solana keypair JSON file path (for create action)
+    /// Solana keypair JSON file path (for create/init action)
     #[arg(long)]
     pub keypair_path: Option<PathBuf>,
     /// Wallet address to check (for balance action)
     #[arg(long)]
     pub address: Option<String>,
+    /// Wallet mode for init (local or embedded)
+    #[arg(long, value_enum)]
+    pub mode: Option<WalletModeArg>,
+    /// Force recreation of existing wallet
+    #[arg(long)]
+    pub force: bool,
+    /// Cedros API key (for embedded mode)
+    #[arg(long)]
+    pub cedros_api_key: Option<String>,
+    /// Cedros API URL (for embedded mode)
+    #[arg(long)]
+    pub cedros_url: Option<String>,
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalletAction {
     Create,
+    Init,
     Balance,
     Address,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalletModeArg {
+    Local,
+    Embedded,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -322,9 +357,13 @@ pub struct SwapCmd {
     #[arg(long)]
     pub amount: u64,
 
-    /// Solana keypair JSON file (taker)
+    /// Solana keypair JSON file (taker) - for local wallet mode
     #[arg(long)]
-    pub keypair: PathBuf,
+    pub keypair: Option<PathBuf>,
+
+    /// Use embedded wallet mode (sign via Cedros)
+    #[arg(long)]
+    pub embedded: bool,
 
     /// Receiver wallet pubkey (account, not token account)
     #[arg(long)]
@@ -364,9 +403,13 @@ pub struct SignCmd {
     #[arg(long)]
     pub unsigned_transaction: String,
 
-    /// Solana keypair JSON file
+    /// Solana keypair JSON file (for local wallet mode)
     #[arg(long)]
-    pub keypair: PathBuf,
+    pub keypair: Option<PathBuf>,
+
+    /// Use embedded wallet mode (sign via Cedros)
+    #[arg(long)]
+    pub embedded: bool,
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]

@@ -2042,14 +2042,17 @@ name = "jup-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.22.1",
  "bincode",
+ "blake3",
  "chrono",
  "clap",
  "clap_complete",
  "dirs",
  "httpdate",
  "machine-uid",
+ "rand 0.8.5",
  "reqwest",
  "rusqlite",
  "serde",
